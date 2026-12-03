@@ -10,6 +10,8 @@ from urllib.error import HTTPError
 from urllib.request import urlopen
 
 from app import create_server
+from binomial import price_binomial_tree
+from hedging import simulate_delta_hedge_mc
 from montecarlo import price_asian_mc, price_european_mc, simulate_gbm_paths
 from pricing import black_scholes_price, evaluate_option, norm_cdf, norm_pdf
 from solvers import implied_volatility, solve_implied_volatility
@@ -189,6 +191,88 @@ class TestMonteCarloEngine(unittest.TestCase):
             self.assertLessEqual(fan.p50[k], fan.p95[k])
 
 
+class TestBinomialTree(unittest.TestCase):
+    def test_crr_european_converges_to_black_scholes(self) -> None:
+        s, k, t, r, vol, q = 100.0, 100.0, 1.0, 0.05, 0.20, 0.01
+        bs_call = black_scholes_price(s, k, t, r, vol, "call", q)
+        coarse = price_binomial_tree(s, k, t, r, vol, "call", "european", q, steps=40)
+        fine = price_binomial_tree(s, k, t, r, vol, "call", "european", q, steps=250)
+
+        err_coarse = abs(coarse.price - bs_call)
+        err_fine = abs(fine.price - bs_call)
+        self.assertLess(err_fine, err_coarse)
+        self.assertLess(err_fine, 0.015)
+
+    def test_merton_no_early_exercise_for_non_dividend_american_call(self) -> None:
+        # Merton's Theorem: With q == 0 and r > 0, American call == European call
+        res = price_binomial_tree(110.0, 100.0, 1.0, 0.06, 0.25, "call", "american", dividend_yield=0.0, steps=120)
+        self.assertAlmostEqual(res.price, res.european_price, places=12)
+        self.assertAlmostEqual(res.early_exercise_premium, 0.0, places=12)
+        self.assertEqual(res.early_exercise_nodes, 0)
+
+    def test_american_put_early_exercise_premium(self) -> None:
+        # Deep ITM put with positive interest rate exhibits strictly positive early exercise value
+        res = price_binomial_tree(80.0, 100.0, 1.0, 0.08, 0.20, "put", "american", dividend_yield=0.0, steps=150)
+        self.assertGreaterEqual(res.price, 20.0)
+        self.assertGreater(res.early_exercise_premium, 5.0)
+        self.assertGreater(res.early_exercise_nodes, 0)
+
+    def test_crr_greeks_match_black_scholes(self) -> None:
+        s, k, t, r, vol, q = 100.0, 100.0, 1.0, 0.05, 0.25, 0.02
+        bs = evaluate_option(s, k, t, r, vol, "call", q)
+        tree = price_binomial_tree(s, k, t, r, vol, "call", "european", q, steps=300)
+        self.assertAlmostEqual(tree.delta, bs.delta, delta=0.015)
+        self.assertAlmostEqual(tree.gamma, bs.gamma, delta=0.005)
+        self.assertAlmostEqual(tree.theta, bs.theta, delta=0.15)
+
+
+class TestDeltaHedging(unittest.TestCase):
+    def test_drift_invariance_and_zero_mean_replication(self) -> None:
+        # Even under +25% physical drift mu, dynamic delta hedging eliminates directional bias
+        res = simulate_delta_hedge_mc(
+            spot=100.0,
+            strike=100.0,
+            time_to_expiry=0.5,
+            rate=0.05,
+            implied_vol=0.20,
+            realized_vol=0.20,
+            physical_drift=0.25,
+            option_type="call",
+            steps=100,
+            num_paths=600,
+            tx_cost_rate=0.0,
+            seed=42,
+        )
+        self.assertLess(abs(res.mean_pnl), 0.15)
+        self.assertEqual(len(res.sample_path.times), 101)
+
+    def test_hedging_error_shrinks_with_rebalancing_frequency(self) -> None:
+        coarse = simulate_delta_hedge_mc(100.0, 100.0, 0.5, 0.05, 0.20, steps=12, num_paths=400, seed=19)
+        fine = simulate_delta_hedge_mc(100.0, 100.0, 0.5, 0.05, 0.20, steps=108, num_paths=400, seed=19)
+        self.assertLess(fine.std_pnl, 0.50 * coarse.std_pnl)
+
+    def test_volatility_arbitrage_pnl_sign(self) -> None:
+        # Selling 30% implied vol when realized vol is 15% yields positive hedging P&L
+        res = simulate_delta_hedge_mc(
+            spot=100.0,
+            strike=100.0,
+            time_to_expiry=1.0,
+            rate=0.05,
+            implied_vol=0.30,
+            realized_vol=0.15,
+            steps=100,
+            num_paths=400,
+            seed=7,
+        )
+        self.assertGreater(res.mean_pnl, 1.5)
+
+    def test_transaction_costs_reduce_hedging_pnl(self) -> None:
+        zero_cost = simulate_delta_hedge_mc(100.0, 100.0, 0.5, 0.05, 0.20, steps=50, num_paths=200, tx_cost_rate=0.0, seed=5)
+        with_cost = simulate_delta_hedge_mc(100.0, 100.0, 0.5, 0.05, 0.20, steps=50, num_paths=200, tx_cost_rate=0.005, seed=5)
+        self.assertGreater(with_cost.mean_tx_cost, 0.0)
+        self.assertLess(with_cost.mean_pnl, zero_cost.mean_pnl)
+
+
 class TestQuantLabHTTPAPI(unittest.TestCase):
     def setUp(self) -> None:
         self.server = create_server(host="127.0.0.1", port=0)
@@ -222,7 +306,6 @@ class TestQuantLabHTTPAPI(unittest.TestCase):
         with urlopen(f"{self.base_url}/api/smile?spot=100&tte=1&rate=0.05&vol=0.2&skew=-0.15&curvature=0.45") as resp:
             smile = json.loads(resp.read().decode("utf-8"))
             self.assertEqual(len(smile["strikes"]), 11)
-            # Negative skew means lower strikes carry higher implied volatility than higher strikes
             self.assertGreater(smile["implied_vols"][0], smile["implied_vols"][5])
 
         with self.assertRaises(HTTPError) as ctx:
