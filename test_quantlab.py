@@ -5,6 +5,7 @@ test_quantlab.py — Mathematical invariant and unit tests for QuantLab.
 import math
 import unittest
 
+from montecarlo import price_asian_mc, price_european_mc, simulate_gbm_paths
 from pricing import black_scholes_price, evaluate_option, norm_cdf, norm_pdf
 from solvers import implied_volatility, solve_implied_volatility
 
@@ -120,7 +121,6 @@ class TestImpliedVolatilitySolver(unittest.TestCase):
                     self.assertLess(res.residual, 1e-10)
 
     def test_deep_otm_bisection_safeguard(self) -> None:
-        # Deep OTM call where initial Vega is near zero and pure Newton-Raphson fails
         s, k, t, r, true_vol = 100.0, 175.0, 0.15, 0.04, 0.30
         mkt_price = black_scholes_price(s, k, t, r, true_vol, "call")
         res = solve_implied_volatility(mkt_price, s, k, t, r, "call")
@@ -136,15 +136,55 @@ class TestImpliedVolatilitySolver(unittest.TestCase):
         self.assertAlmostEqual(iv_call, iv_put, places=10)
 
     def test_no_arbitrage_bound_violations(self) -> None:
-        # Call priced below intrinsic parity value (110 - 100*exp(-0.05) = 14.877)
         with self.assertRaises(ValueError):
             implied_volatility(10.0, 110.0, 100.0, 1.0, 0.05, "call")
-        # Call priced above spot
         with self.assertRaises(ValueError):
             implied_volatility(112.0, 110.0, 100.0, 1.0, 0.05, "call")
-        # Expired contract
         with self.assertRaises(ValueError):
             implied_volatility(5.0, 105.0, 100.0, 0.0, 0.05, "call")
+
+
+class TestMonteCarloEngine(unittest.TestCase):
+    def test_european_mc_converges_to_black_scholes(self) -> None:
+        s, k, t, r, vol, q = 100.0, 100.0, 1.0, 0.05, 0.20, 0.01
+        for opt in ("call", "put"):
+            bs = black_scholes_price(s, k, t, r, vol, opt, q)
+            mc = price_european_mc(
+                s, k, t, r, vol, option_type=opt, dividend_yield=q, num_pairs=15_000, seed=42
+            )
+            self.assertLessEqual(mc.ci_lower, bs)
+            self.assertGreaterEqual(mc.ci_upper, bs)
+
+    def test_antithetic_variates_reduce_standard_error(self) -> None:
+        # Equal computational budget: 5,000 antithetic pairs = 10,000 plain paths
+        anti = price_european_mc(100.0, 100.0, 1.0, 0.05, 0.25, "call", num_pairs=5_000, antithetic=True, seed=7)
+        plain = price_european_mc(100.0, 100.0, 1.0, 0.05, 0.25, "call", num_pairs=10_000, antithetic=False, seed=7)
+        self.assertEqual(anti.num_paths, plain.num_paths)
+        self.assertLess(anti.std_error, 0.6 * plain.std_error)
+
+    def test_asian_put_call_parity_and_volatility_dampening(self) -> None:
+        s, k, t, r, vol, q, steps = 100.0, 100.0, 1.0, 0.04, 0.25, 0.04, 52
+        call_mc = price_asian_mc(s, k, t, r, vol, "call", q, steps=steps, num_pairs=4_000, seed=99)
+        put_mc = price_asian_mc(s, k, t, r, vol, "put", q, steps=steps, num_pairs=4_000, seed=99)
+
+        # Analytical expected average spot under Q: (1/M) * sum_{k=1}^M S_0 * exp((r-q)*t_k)
+        dt = t / steps
+        expected_avg_spot = sum(s * math.exp((r - q) * (m * dt)) for m in range(1, steps + 1)) / steps
+        analytical_parity = math.exp(-r * t) * (expected_avg_spot - k)
+
+        self.assertAlmostEqual(call_mc.price - put_mc.price, analytical_parity, delta=0.05)
+
+        # Averaging dampens variance, making ATM Asian calls cheaper than European calls
+        euro_call = black_scholes_price(s, k, t, r, vol, "call", q)
+        self.assertLess(call_mc.price, euro_call)
+
+    def test_gbm_path_fan_ordering(self) -> None:
+        fan = simulate_gbm_paths(100.0, 1.0, 0.05, 0.20, steps=25, num_paths=200, display_paths=10, seed=11)
+        self.assertEqual(len(fan.times), 26)
+        self.assertEqual(len(fan.sample_paths), 10)
+        for k in range(26):
+            self.assertLessEqual(fan.p05[k], fan.p50[k])
+            self.assertLessEqual(fan.p50[k], fan.p95[k])
 
 
 if __name__ == "__main__":
