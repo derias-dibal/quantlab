@@ -1,5 +1,5 @@
 ﻿"""
-app.py — Zero-dependency HTTP JSON API and static dashboard server for QuantLab.
+app.py — Zero-dependency HTTP JSON API and static dashboard server for QuantLab v2.0.
 """
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import Any, Dict, List
 from urllib.parse import parse_qs, urlparse
 
+from binomial import price_binomial_tree
+from hedging import simulate_delta_hedge_mc
 from montecarlo import price_asian_mc, price_european_mc, simulate_gbm_paths
 from pricing import black_scholes_price, evaluate_option
 from solvers import solve_implied_volatility
@@ -59,7 +61,6 @@ def build_pricing_payload(params: Dict[str, List[str]]) -> Dict[str, Any]:
     parity_lhs = call_price - put_price
     parity_rhs = spot * math.exp(-div * tte) - strike * math.exp(-rate * tte)
 
-    # Generate 61 spot grid points across [0.5 * K, 1.5 * K]
     grid_min = 0.5 * strike
     grid_max = 1.5 * strike
     num_points = 61
@@ -199,6 +200,102 @@ def build_smile_payload(params: Dict[str, List[str]]) -> Dict[str, Any]:
     }
 
 
+def build_binomial_payload(params: Dict[str, List[str]]) -> Dict[str, Any]:
+    """Value an American option on a CRR binomial lattice and return early-exercise boundary."""
+    spot = _get_float(params, "spot", 100.0)
+    strike = _get_float(params, "strike", 100.0)
+    tte = _get_float(params, "tte", 1.0)
+    rate = _get_float(params, "rate", 0.05)
+    vol = _get_float(params, "vol", 0.20)
+    div = _get_float(params, "div", 0.01)
+    opt = _get_str(params, "type", "put")
+    steps = _get_int(params, "steps", 120, min_val=10, max_val=500)
+
+    res = price_binomial_tree(
+        spot=spot,
+        strike=strike,
+        time_to_expiry=tte,
+        rate=rate,
+        volatility=vol,
+        option_type=opt,
+        exercise="american",
+        dividend_yield=div,
+        steps=steps,
+    )
+    dt = tte / steps if steps > 0 else 0.0
+    times = [round(i * dt, 4) for i in range(len(res.exercise_boundary))]
+    boundary = [round(b, 3) if b is not None else None for b in res.exercise_boundary]
+
+    return {
+        "option_type": res.option_type,
+        "american_price": res.price,
+        "european_price": res.european_price,
+        "early_exercise_premium": res.early_exercise_premium,
+        "delta": res.delta,
+        "gamma": res.gamma,
+        "theta": res.theta,
+        "steps": res.steps,
+        "early_exercise_nodes": res.early_exercise_nodes,
+        "times": times,
+        "exercise_boundary": boundary,
+    }
+
+
+def build_hedge_payload(params: Dict[str, List[str]]) -> Dict[str, Any]:
+    """Run discrete-time dynamic Delta-hedging simulation across GBM paths."""
+    spot = _get_float(params, "spot", 100.0)
+    strike = _get_float(params, "strike", 100.0)
+    tte = _get_float(params, "tte", 1.0)
+    rate = _get_float(params, "rate", 0.05)
+    implied_vol = _get_float(params, "vol", 0.20)
+    realized_vol = _get_float(params, "real_vol", implied_vol)
+    div = _get_float(params, "div", 0.01)
+    opt = _get_str(params, "type", "call")
+    steps = _get_int(params, "steps", 52, min_val=5, max_val=252)
+    tx_bps = _get_float(params, "tx_bps", 5.0)
+    seed = _get_int(params, "seed", 42, min_val=0, max_val=1_000_000)
+
+    if tx_bps < 0.0:
+        raise ValueError(f"tx_bps cannot be negative, got {tx_bps}")
+
+    res = simulate_delta_hedge_mc(
+        spot=spot,
+        strike=strike,
+        time_to_expiry=tte,
+        rate=rate,
+        implied_vol=implied_vol,
+        realized_vol=realized_vol,
+        option_type=opt,
+        dividend_yield=div,
+        steps=steps,
+        num_paths=250,
+        tx_cost_rate=tx_bps / 10_000.0,
+        seed=seed,
+    )
+    sp = res.sample_path
+
+    return {
+        "option_type": res.option_type,
+        "rebalance_steps": res.rebalance_steps,
+        "mean_pnl": res.mean_pnl,
+        "std_pnl": res.std_pnl,
+        "p05_pnl": res.p05_pnl,
+        "p50_pnl": res.p50_pnl,
+        "p95_pnl": res.p95_pnl,
+        "mean_tx_cost": res.mean_tx_cost,
+        "sample_path": {
+            "times": [round(t, 4) for t in sp.times],
+            "spots": [round(v, 3) for v in sp.spots],
+            "deltas": [round(v, 4) for v in sp.deltas],
+            "option_values": [round(v, 4) for v in sp.option_values],
+            "replication_values": [round(v, 4) for v in sp.replication_values],
+            "cumulative_pnl": [round(v, 4) for v in sp.cumulative_pnl],
+            "final_pnl": round(sp.final_pnl, 4),
+            "total_tx_costs": round(sp.total_tx_costs, 4),
+        },
+    }
+
+
 class QuantLabHandler(BaseHTTPRequestHandler):
     """HTTP request handler serving static assets and JSON valuation APIs."""
 
@@ -230,13 +327,17 @@ class QuantLabHandler(BaseHTTPRequestHandler):
             if parsed.path in ("/", "/index.html"):
                 self._serve_index()
             elif parsed.path == "/api/health":
-                self._send_json(200, {"status": "ok", "service": "quantlab"})
+                self._send_json(200, {"status": "ok", "version": "2.0", "service": "quantlab"})
             elif parsed.path == "/api/price":
                 self._send_json(200, build_pricing_payload(params))
             elif parsed.path == "/api/mc":
                 self._send_json(200, build_mc_payload(params))
             elif parsed.path == "/api/smile":
                 self._send_json(200, build_smile_payload(params))
+            elif parsed.path == "/api/binomial":
+                self._send_json(200, build_binomial_payload(params))
+            elif parsed.path == "/api/hedge":
+                self._send_json(200, build_hedge_payload(params))
             else:
                 self._send_json(404, {"error": f"unknown route: {parsed.path}"})
         except ValueError as exc:
@@ -245,7 +346,6 @@ class QuantLabHandler(BaseHTTPRequestHandler):
             self._send_json(500, {"error": f"internal server error: {exc}"})
 
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A003
-        # Keep console output concise
         return
 
 
@@ -258,7 +358,7 @@ def main() -> None:
     host = "127.0.0.1"
     port = 8080
     server = create_server(host=host, port=port)
-    print(f"QuantLab v1.0 running at http://{host}:{port} (Ctrl+C to stop)")
+    print(f"QuantLab v2.0 running at http://{host}:{port} (Ctrl+C to stop)")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

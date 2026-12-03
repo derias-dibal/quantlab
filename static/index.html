@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>QuantLab — Derivatives Valuation &amp; Stochastic Risk Engine</title>
+  <title>QuantLab v2.0 — Derivatives Valuation &amp; Stochastic Risk Engine</title>
   <style>
     :root {
       --bg: #0b0f17;
@@ -15,6 +15,7 @@
       --green: #34d399;
       --amber: #fbbf24;
       --rose: #fb7185;
+      --purple: #a78bfa;
     }
     * { box-sizing: border-box; }
     body {
@@ -44,14 +45,14 @@
       padding: 4px 10px;
       border-radius: 999px;
     }
-    main { max-width: 1360px; margin: 0 auto; padding: 20px 24px 40px; }
+    main { max-width: 1400px; margin: 0 auto; padding: 20px 24px 44px; }
     .controls {
       background: var(--panel);
       border: 1px solid var(--border);
       border-radius: 10px;
       padding: 16px;
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
       gap: 12px;
       align-items: end;
       margin-bottom: 18px;
@@ -89,7 +90,7 @@
     }
     .metrics-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
       gap: 14px;
       margin-bottom: 20px;
     }
@@ -99,13 +100,13 @@
       border-radius: 10px;
       padding: 14px 16px;
     }
-    .card .title { font-size: 0.78rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
-    .card .val { font-size: 1.45rem; font-weight: 700; margin: 4px 0; font-variant-numeric: tabular-nums; }
-    .card .sub { font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .card .title { font-size: 0.76rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
+    .card .val { font-size: 1.4rem; font-weight: 700; margin: 4px 0; font-variant-numeric: tabular-nums; }
+    .card .sub { font-size: 0.79rem; color: var(--muted); font-variant-numeric: tabular-nums; }
     .greeks-row {
       display: grid;
       grid-template-columns: repeat(5, 1fr);
-      gap: 8px;
+      gap: 6px;
       margin-top: 6px;
       text-align: center;
     }
@@ -113,13 +114,13 @@
       background: #0b0f17;
       border: 1px solid var(--border);
       border-radius: 6px;
-      padding: 6px 4px;
+      padding: 6px 3px;
     }
-    .greek-pill b { display: block; font-size: 0.72rem; color: var(--muted); }
-    .greek-pill span { font-size: 0.88rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .greek-pill b { display: block; font-size: 0.7rem; color: var(--muted); }
+    .greek-pill span { font-size: 0.85rem; font-weight: 600; font-variant-numeric: tabular-nums; }
     .charts-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(390px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(410px, 1fr));
       gap: 16px;
     }
     .chart-card {
@@ -138,31 +139,31 @@
       gap: 8px;
       flex-wrap: wrap;
     }
-    .chart-header h2 { margin: 0; font-size: 0.98rem; }
-    .legend { display: flex; gap: 12px; font-size: 0.76rem; color: var(--muted); }
+    .chart-header h2 { margin: 0; font-size: 0.96rem; }
+    .legend { display: flex; gap: 12px; font-size: 0.75rem; color: var(--muted); flex-wrap: wrap; }
     .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; }
     canvas {
       width: 100%;
-      height: 270px;
+      height: 265px;
       background: #0b0f17;
       border: 1px solid var(--border);
       border-radius: 8px;
     }
-    .smile-controls {
+    .inline-controls {
       display: flex;
-      gap: 14px;
-      font-size: 0.8rem;
+      gap: 12px;
+      font-size: 0.78rem;
       color: var(--muted);
       align-items: center;
       flex-wrap: wrap;
     }
-    .smile-controls input[type="range"] { width: 95px; accent-color: var(--accent); }
+    .inline-controls input[type="range"] { width: 85px; accent-color: var(--accent); }
   </style>
 </head>
 <body>
   <header>
-    <h1><span>QuantLab</span> v1.0 &mdash; Derivatives &amp; Stochastic Risk Engine</h1>
-    <div class="badge">Zero-Dependency Python Stdlib &bull; BSM &bull; Hybrid NR/Bisection &bull; Antithetic GBM</div>
+    <h1><span>QuantLab</span> v2.0 &mdash; Derivatives &amp; Stochastic Risk Engine</h1>
+    <div class="badge">Zero-Dependency Python Stdlib &bull; BSM &bull; CRR American Tree &bull; Antithetic GBM &bull; Delta Hedging</div>
   </header>
 
   <main>
@@ -172,8 +173,8 @@
       <div class="field">
         <label for="optType">Contract</label>
         <select id="optType">
-          <option value="call" selected>European Call</option>
-          <option value="put">European Put</option>
+          <option value="call" selected>Call Option</option>
+          <option value="put">Put Option</option>
         </select>
       </div>
       <div class="field">
@@ -197,7 +198,7 @@
         <input id="div" type="number" step="0.25" value="1.0" />
       </div>
       <div class="field">
-        <label for="vol">Volatility &sigma; (%)</label>
+        <label for="vol">Implied Vol &sigma; (%)</label>
         <input id="vol" type="number" step="1" min="0.5" value="20.0" />
       </div>
       <button class="primary" id="runBtn">Recalculate</button>
@@ -207,7 +208,12 @@
       <div class="card">
         <div class="title">Analytical Black-Scholes</div>
         <div class="val" id="bsPrice">--</div>
-        <div class="sub" id="parityNote">Put-Call Parity Error: --</div>
+        <div class="sub" id="parityNote">Put-Call Parity Residual: --</div>
+      </div>
+      <div class="card">
+        <div class="title">American CRR Tree (120 Steps)</div>
+        <div class="val" id="amerPrice">--</div>
+        <div class="sub" id="earlyPrem">Early Exercise Premium: --</div>
       </div>
       <div class="card">
         <div class="title">Risk Sensitivities (Greeks)</div>
@@ -220,14 +226,14 @@
         </div>
       </div>
       <div class="card">
-        <div class="title">European Monte Carlo (8,000 Paths)</div>
+        <div class="title">Monte Carlo (Euro / Asian)</div>
         <div class="val" id="mcEuroPrice">--</div>
-        <div class="sub" id="mcEuroCi">95% CI: [--, --]</div>
+        <div class="sub" id="mcAsianSub">Asian MC: --</div>
       </div>
       <div class="card">
-        <div class="title">Arithmetic Asian MC (50 Steps)</div>
-        <div class="val" id="mcAsianPrice">--</div>
-        <div class="sub" id="mcAsianCi">95% CI: [--, --]</div>
+        <div class="title">Delta-Hedge Replication (250 Paths)</div>
+        <div class="val" id="hedgeMeanPnl">--</div>
+        <div class="sub" id="hedgeStats">Std: -- | Avg Tx Cost: --</div>
       </div>
     </section>
 
@@ -257,12 +263,34 @@
       <div class="chart-card">
         <div class="chart-header">
           <h2>3. Implied Volatility Smile Solver</h2>
-          <div class="smile-controls">
+          <div class="inline-controls">
             <label>Skew: <input id="skew" type="range" min="-0.35" max="0.15" step="0.05" value="-0.15" /></label>
             <label>Smile: <input id="curv" type="range" min="0.00" max="0.90" step="0.05" value="0.45" /></label>
           </div>
         </div>
         <canvas id="smileCanvas"></canvas>
+      </div>
+
+      <div class="chart-card">
+        <div class="chart-header">
+          <h2>4. American Optimal Exercise Boundary S*(t)</h2>
+          <div class="legend">
+            <span><i class="dot" style="background:#a78bfa"></i>Critical Boundary S*(t)</span>
+            <span><i class="dot" style="background:#fb7185"></i>Strike K</span>
+          </div>
+        </div>
+        <canvas id="binomCanvas"></canvas>
+      </div>
+
+      <div class="chart-card">
+        <div class="chart-header">
+          <h2>5. Dynamic Delta-Hedging Trajectory</h2>
+          <div class="inline-controls">
+            <label>Real Vol <span id="realVolLabel">20%</span>: <input id="realVol" type="range" min="5" max="50" step="1" value="20" /></label>
+            <label>Tx <span id="txLabel">5</span>bps: <input id="txBps" type="range" min="0" max="30" step="1" value="5" /></label>
+          </div>
+        </div>
+        <canvas id="hedgeCanvas"></canvas>
       </div>
     </section>
   </main>
@@ -317,14 +345,12 @@
 
       drawAxes(ctx, w, h, pad, minX, maxX, minY, maxY, (v) => v.toFixed(0), (v) => v.toFixed(1));
 
-      // Zero P&L line
       ctx.strokeStyle = "#475569";
       ctx.beginPath();
       ctx.moveTo(pad.l, mapY(0));
       ctx.lineTo(w - pad.r, mapY(0));
       ctx.stroke();
 
-      // Current spot vertical marker
       if (spot >= minX && spot <= maxX) {
         ctx.strokeStyle = "rgba(52, 211, 153, 0.5)";
         ctx.setLineDash([3, 3]);
@@ -335,7 +361,6 @@
         ctx.setLineDash([]);
       }
 
-      // Expiry intrinsic P&L (dashed amber)
       ctx.strokeStyle = "#fbbf24";
       ctx.lineWidth = 2;
       ctx.setLineDash([6, 4]);
@@ -347,7 +372,6 @@
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Current BSM P&L (solid cyan)
       ctx.strokeStyle = "#38bdf8";
       ctx.lineWidth = 2.4;
       ctx.beginPath();
@@ -376,7 +400,6 @@
 
       drawAxes(ctx, w, h, pad, minX, maxX, minY, maxY, (v) => v.toFixed(2) + "y", (v) => v.toFixed(0));
 
-      // Shaded 5%-95% confidence cone
       ctx.fillStyle = "rgba(56, 189, 248, 0.14)";
       ctx.beginPath();
       ts.forEach((t, i) => {
@@ -389,7 +412,6 @@
       ctx.closePath();
       ctx.fill();
 
-      // Sample trajectories
       ctx.strokeStyle = "rgba(148, 163, 184, 0.28)";
       ctx.lineWidth = 1;
       fan.sample_paths.forEach((path) => {
@@ -401,7 +423,6 @@
         ctx.stroke();
       });
 
-      // Strike reference line
       ctx.strokeStyle = "#fb7185";
       ctx.setLineDash([4, 4]);
       ctx.beginPath();
@@ -410,7 +431,6 @@
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Median P50 path
       ctx.strokeStyle = "#34d399";
       ctx.lineWidth = 2.4;
       ctx.beginPath();
@@ -455,6 +475,104 @@
       });
     }
 
+    function renderBinomialChart(binom, spot, strike, tte) {
+      const canvas = document.getElementById("binomCanvas");
+      const { ctx, w, h } = setupCanvas(canvas);
+      const pad = { l: 48, r: 16, t: 16, b: 26 };
+
+      const validPts = [];
+      binom.times.forEach((t, i) => {
+        if (binom.exercise_boundary[i] !== null) {
+          validPts.push({ t, s: binom.exercise_boundary[i] });
+        }
+      });
+
+      const allY = [spot, strike].concat(validPts.map((p) => p.s));
+      const minX = 0, maxX = tte;
+      const minY = Math.min(...allY) * 0.92;
+      const maxY = Math.max(...allY) * 1.08;
+
+      const mapX = (x) => pad.l + ((x - minX) / (maxX - minX)) * (w - pad.l - pad.r);
+      const mapY = (y) => pad.t + ((maxY - y) / (maxY - minY)) * (h - pad.t - pad.b);
+
+      drawAxes(ctx, w, h, pad, minX, maxX, minY, maxY, (v) => v.toFixed(2) + "y", (v) => v.toFixed(0));
+
+      // Strike reference
+      ctx.strokeStyle = "#fb7185";
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(pad.l, mapY(strike));
+      ctx.lineTo(w - pad.r, mapY(strike));
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      if (validPts.length === 0) {
+        ctx.fillStyle = "#8b9bb4";
+        ctx.font = "12px sans-serif";
+        ctx.fillText("No early exercise optimal (Amer Price = Euro Price)", pad.l + 18, h / 2);
+        return;
+      }
+
+      ctx.strokeStyle = "#a78bfa";
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      validPts.forEach((pt, idx) => {
+        const px = mapX(pt.t), py = mapY(pt.s);
+        idx === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+      });
+      ctx.stroke();
+    }
+
+    function renderHedgeChart(hedge) {
+      const canvas = document.getElementById("hedgeCanvas");
+      const { ctx, w, h } = setupCanvas(canvas);
+      const pad = { l: 48, r: 16, t: 16, b: 26 };
+
+      const sp = hedge.sample_path;
+      const ts = sp.times;
+      const allY = sp.option_values.concat(sp.replication_values, sp.cumulative_pnl, [0]);
+      const minX = ts[0], maxX = ts[ts.length - 1];
+      const minY = Math.min(...allY) - 1;
+      const maxY = Math.max(...allY) + 1;
+
+      const mapX = (x) => pad.l + ((x - minX) / (maxX - minX)) * (w - pad.l - pad.r);
+      const mapY = (y) => pad.t + ((maxY - y) / (maxY - minY)) * (h - pad.t - pad.b);
+
+      drawAxes(ctx, w, h, pad, minX, maxX, minY, maxY, (v) => v.toFixed(2) + "y", (v) => v.toFixed(1));
+
+      // Option liability value (amber dashed)
+      ctx.strokeStyle = "#fbbf24";
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ts.forEach((t, i) => {
+        const px = mapX(t), py = mapY(sp.option_values[i]);
+        i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+      });
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Replication portfolio value (cyan)
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ts.forEach((t, i) => {
+        const px = mapX(t), py = mapY(sp.replication_values[i]);
+        i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+      });
+      ctx.stroke();
+
+      // Cumulative hedging P&L (emerald)
+      ctx.strokeStyle = "#34d399";
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ts.forEach((t, i) => {
+        const px = mapX(t), py = mapY(sp.cumulative_pnl[i]);
+        i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+      });
+      ctx.stroke();
+    }
+
     async function refreshDashboard() {
       const errBox = document.getElementById("err");
       errBox.style.display = "none";
@@ -468,29 +586,44 @@
       const type = document.getElementById("optType").value;
       const skew = parseFloat(document.getElementById("skew").value);
       const curv = parseFloat(document.getElementById("curv").value);
+      const realVolPct = parseFloat(document.getElementById("realVol").value);
+      const txBps = parseFloat(document.getElementById("txBps").value);
+
+      document.getElementById("realVolLabel").textContent = `${realVolPct}%`;
+      document.getElementById("txLabel").textContent = `${txBps}`;
 
       const baseQuery = `spot=${spot}&strike=${strike}&tte=${tte}&rate=${rate}&div=${div}&vol=${vol}&type=${type}`;
 
       try {
-        const [priceRes, mcRes, smileRes] = await Promise.all([
+        const [priceRes, mcRes, smileRes, binomRes, hedgeRes] = await Promise.all([
           fetch(`/api/price?${baseQuery}`),
           fetch(`/api/mc?${baseQuery}&pairs=4000&seed=42`),
           fetch(`/api/smile?${baseQuery}&skew=${skew}&curvature=${curv}`),
+          fetch(`/api/binomial?${baseQuery}&steps=120`),
+          fetch(`/api/hedge?${baseQuery}&real_vol=${realVolPct / 100.0}&tx_bps=${txBps}&steps=52&seed=42`),
         ]);
 
-        const [priceData, mcData, smileData] = await Promise.all([
+        const [priceData, mcData, smileData, binomData, hedgeData] = await Promise.all([
           priceRes.json(),
           mcRes.json(),
           smileRes.json(),
+          binomRes.json(),
+          hedgeRes.json(),
         ]);
 
         if (!priceRes.ok) throw new Error(priceData.error || "Pricing error");
         if (!mcRes.ok) throw new Error(mcData.error || "Monte Carlo error");
         if (!smileRes.ok) throw new Error(smileData.error || "Smile solver error");
+        if (!binomRes.ok) throw new Error(binomData.error || "Binomial error");
+        if (!hedgeRes.ok) throw new Error(hedgeData.error || "Hedging error");
 
         document.getElementById("bsPrice").textContent = `$${priceData.price.toFixed(4)}`;
         document.getElementById("parityNote").textContent =
           `Put-Call Parity Residual: ${priceData.put_call_parity_error.toExponential(2)}`;
+
+        document.getElementById("amerPrice").textContent = `$${binomData.american_price.toFixed(4)}`;
+        document.getElementById("earlyPrem").textContent =
+          `Early Exercise Premium: +$${binomData.early_exercise_premium.toFixed(4)}`;
 
         document.getElementById("gDelta").textContent = priceData.delta.toFixed(4);
         document.getElementById("gGamma").textContent = priceData.gamma.toFixed(4);
@@ -499,16 +632,19 @@
         document.getElementById("gRho").textContent = (priceData.rho / 100.0).toFixed(4);
 
         document.getElementById("mcEuroPrice").textContent = `$${mcData.european.price.toFixed(4)}`;
-        document.getElementById("mcEuroCi").textContent =
-          `95% CI: [$${mcData.european.ci_lower.toFixed(3)}, $${mcData.european.ci_upper.toFixed(3)}]`;
+        document.getElementById("mcAsianSub").textContent =
+          `Asian MC: $${mcData.asian.price.toFixed(4)} (±$${(1.96 * mcData.asian.std_error).toFixed(3)})`;
 
-        document.getElementById("mcAsianPrice").textContent = `$${mcData.asian.price.toFixed(4)}`;
-        document.getElementById("mcAsianCi").textContent =
-          `95% CI: [$${mcData.asian.ci_lower.toFixed(3)}, $${mcData.asian.ci_upper.toFixed(3)}]`;
+        document.getElementById("hedgeMeanPnl").textContent =
+          `${hedgeData.mean_pnl >= 0 ? "+" : ""}$${hedgeData.mean_pnl.toFixed(4)}`;
+        document.getElementById("hedgeStats").textContent =
+          `Std: $${hedgeData.std_pnl.toFixed(3)} | Tx Cost: $${hedgeData.mean_tx_cost.toFixed(3)}`;
 
         renderPnlChart(priceData.curve, spot);
         renderMcChart(mcData.fan, strike);
         renderSmileChart(smileData);
+        renderBinomialChart(binomData, spot, strike, tte);
+        renderHedgeChart(hedgeData);
       } catch (err) {
         errBox.textContent = err.message;
         errBox.style.display = "block";
@@ -516,7 +652,7 @@
     }
 
     document.getElementById("runBtn").addEventListener("click", refreshDashboard);
-    ["optType", "spot", "strike", "tte", "rate", "div", "vol", "skew", "curv"].forEach((id) => {
+    ["optType", "spot", "strike", "tte", "rate", "div", "vol", "skew", "curv", "realVol", "txBps"].forEach((id) => {
       document.getElementById(id).addEventListener("change", refreshDashboard);
     });
     window.addEventListener("resize", refreshDashboard);

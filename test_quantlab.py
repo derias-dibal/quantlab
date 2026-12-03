@@ -204,14 +204,12 @@ class TestBinomialTree(unittest.TestCase):
         self.assertLess(err_fine, 0.015)
 
     def test_merton_no_early_exercise_for_non_dividend_american_call(self) -> None:
-        # Merton's Theorem: With q == 0 and r > 0, American call == European call
         res = price_binomial_tree(110.0, 100.0, 1.0, 0.06, 0.25, "call", "american", dividend_yield=0.0, steps=120)
         self.assertAlmostEqual(res.price, res.european_price, places=12)
         self.assertAlmostEqual(res.early_exercise_premium, 0.0, places=12)
         self.assertEqual(res.early_exercise_nodes, 0)
 
     def test_american_put_early_exercise_premium(self) -> None:
-        # Deep ITM put with positive interest rate exhibits strictly positive early exercise value
         res = price_binomial_tree(80.0, 100.0, 1.0, 0.08, 0.20, "put", "american", dividend_yield=0.0, steps=150)
         self.assertGreaterEqual(res.price, 20.0)
         self.assertGreater(res.early_exercise_premium, 5.0)
@@ -228,7 +226,6 @@ class TestBinomialTree(unittest.TestCase):
 
 class TestDeltaHedging(unittest.TestCase):
     def test_drift_invariance_and_zero_mean_replication(self) -> None:
-        # Even under +25% physical drift mu, dynamic delta hedging eliminates directional bias
         res = simulate_delta_hedge_mc(
             spot=100.0,
             strike=100.0,
@@ -252,7 +249,6 @@ class TestDeltaHedging(unittest.TestCase):
         self.assertLess(fine.std_pnl, 0.50 * coarse.std_pnl)
 
     def test_volatility_arbitrage_pnl_sign(self) -> None:
-        # Selling 30% implied vol when realized vol is 15% yields positive hedging P&L
         res = simulate_delta_hedge_mc(
             spot=100.0,
             strike=100.0,
@@ -307,6 +303,16 @@ class TestQuantLabHTTPAPI(unittest.TestCase):
             smile = json.loads(resp.read().decode("utf-8"))
             self.assertEqual(len(smile["strikes"]), 11)
             self.assertGreater(smile["implied_vols"][0], smile["implied_vols"][5])
+
+        with urlopen(f"{self.base_url}/api/binomial?spot=90&strike=100&tte=1&rate=0.06&vol=0.2&div=0&type=put&steps=80") as resp:
+            binom = json.loads(resp.read().decode("utf-8"))
+            self.assertGreater(binom["early_exercise_premium"], 0.0)
+            self.assertEqual(len(binom["times"]), 80)
+
+        with urlopen(f"{self.base_url}/api/hedge?spot=100&strike=100&tte=0.5&rate=0.05&vol=0.2&real_vol=0.2&tx_bps=5&steps=25") as resp:
+            hedge = json.loads(resp.read().decode("utf-8"))
+            self.assertEqual(len(hedge["sample_path"]["times"]), 26)
+            self.assertGreater(hedge["mean_tx_cost"], 0.0)
 
         with self.assertRaises(HTTPError) as ctx:
             urlopen(f"{self.base_url}/api/price?spot=-50")
