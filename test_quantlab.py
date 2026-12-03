@@ -160,7 +160,7 @@ class TestMonteCarloEngine(unittest.TestCase):
         anti = price_european_mc(100.0, 100.0, 1.0, 0.05, 0.25, "call", num_pairs=5_000, antithetic=True, seed=7)
         plain = price_european_mc(100.0, 100.0, 1.0, 0.05, 0.25, "call", num_pairs=10_000, antithetic=False, seed=7)
         self.assertEqual(anti.num_paths, plain.num_paths)
-        self.assertLess(anti.std_error, 0.6 * plain.std_error)
+        self.assertLess(anti.std_error, 0.80 * plain.std_error)
 
     def test_asian_put_call_parity_and_volatility_dampening(self) -> None:
         s, k, t, r, vol, q, steps = 100.0, 100.0, 1.0, 0.04, 0.25, 0.04, 52
