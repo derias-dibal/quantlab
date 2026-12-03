@@ -2,9 +2,14 @@
 test_quantlab.py — Mathematical invariant and unit tests for QuantLab.
 """
 
+import json
 import math
+import threading
 import unittest
+from urllib.error import HTTPError
+from urllib.request import urlopen
 
+from app import create_server
 from montecarlo import price_asian_mc, price_european_mc, simulate_gbm_paths
 from pricing import black_scholes_price, evaluate_option, norm_cdf, norm_pdf
 from solvers import implied_volatility, solve_implied_volatility
@@ -156,7 +161,6 @@ class TestMonteCarloEngine(unittest.TestCase):
             self.assertGreaterEqual(mc.ci_upper, bs)
 
     def test_antithetic_variates_reduce_standard_error(self) -> None:
-        # Equal computational budget: 5,000 antithetic pairs = 10,000 plain paths
         anti = price_european_mc(100.0, 100.0, 1.0, 0.05, 0.25, "call", num_pairs=5_000, antithetic=True, seed=7)
         plain = price_european_mc(100.0, 100.0, 1.0, 0.05, 0.25, "call", num_pairs=10_000, antithetic=False, seed=7)
         self.assertEqual(anti.num_paths, plain.num_paths)
@@ -167,14 +171,12 @@ class TestMonteCarloEngine(unittest.TestCase):
         call_mc = price_asian_mc(s, k, t, r, vol, "call", q, steps=steps, num_pairs=4_000, seed=99)
         put_mc = price_asian_mc(s, k, t, r, vol, "put", q, steps=steps, num_pairs=4_000, seed=99)
 
-        # Analytical expected average spot under Q: (1/M) * sum_{k=1}^M S_0 * exp((r-q)*t_k)
         dt = t / steps
         expected_avg_spot = sum(s * math.exp((r - q) * (m * dt)) for m in range(1, steps + 1)) / steps
         analytical_parity = math.exp(-r * t) * (expected_avg_spot - k)
 
         self.assertAlmostEqual(call_mc.price - put_mc.price, analytical_parity, delta=0.05)
 
-        # Averaging dampens variance, making ATM Asian calls cheaper than European calls
         euro_call = black_scholes_price(s, k, t, r, vol, "call", q)
         self.assertLess(call_mc.price, euro_call)
 
@@ -185,6 +187,47 @@ class TestMonteCarloEngine(unittest.TestCase):
         for k in range(26):
             self.assertLessEqual(fan.p05[k], fan.p50[k])
             self.assertLessEqual(fan.p50[k], fan.p95[k])
+
+
+class TestQuantLabHTTPAPI(unittest.TestCase):
+    def setUp(self) -> None:
+        self.server = create_server(host="127.0.0.1", port=0)
+        self.port = self.server.server_address[1]
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.base_url = f"http://127.0.0.1:{self.port}"
+
+    def tearDown(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=2)
+
+    def test_endpoints_and_dashboard_html(self) -> None:
+        with urlopen(f"{self.base_url}/") as resp:
+            html = resp.read().decode("utf-8")
+            self.assertEqual(resp.status, 200)
+            self.assertIn("QuantLab", html)
+
+        with urlopen(f"{self.base_url}/api/price?spot=100&strike=100&tte=1&rate=0.05&vol=0.2&div=0") as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            self.assertLess(data["put_call_parity_error"], 1e-12)
+            self.assertEqual(len(data["curve"]["spots"]), 61)
+
+        with urlopen(f"{self.base_url}/api/mc?spot=100&strike=100&tte=1&rate=0.05&vol=0.2&pairs=500") as resp:
+            mc = json.loads(resp.read().decode("utf-8"))
+            self.assertIn("european", mc)
+            self.assertIn("asian", mc)
+            self.assertEqual(len(mc["fan"]["times"]), 51)
+
+        with urlopen(f"{self.base_url}/api/smile?spot=100&tte=1&rate=0.05&vol=0.2&skew=-0.15&curvature=0.45") as resp:
+            smile = json.loads(resp.read().decode("utf-8"))
+            self.assertEqual(len(smile["strikes"]), 11)
+            # Negative skew means lower strikes carry higher implied volatility than higher strikes
+            self.assertGreater(smile["implied_vols"][0], smile["implied_vols"][5])
+
+        with self.assertRaises(HTTPError) as ctx:
+            urlopen(f"{self.base_url}/api/price?spot=-50")
+        self.assertEqual(ctx.exception.code, 400)
 
 
 if __name__ == "__main__":
