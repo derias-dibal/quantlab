@@ -6,6 +6,7 @@ import math
 import unittest
 
 from pricing import black_scholes_price, evaluate_option, norm_cdf, norm_pdf
+from solvers import implied_volatility, solve_implied_volatility
 
 
 class TestNormalDistribution(unittest.TestCase):
@@ -105,6 +106,45 @@ class TestBlackScholesPricing(unittest.TestCase):
             evaluate_option(100.0, 100.0, 1.0, 0.05, -0.10, "call")
         with self.assertRaises(ValueError):
             evaluate_option(100.0, 100.0, 1.0, 0.05, 0.20, "straddle")
+
+
+class TestImpliedVolatilitySolver(unittest.TestCase):
+    def test_round_trip_recovery_across_strikes_and_vols(self) -> None:
+        s, t, r, q = 100.0, 0.5, 0.05, 0.01
+        for strike in (80.0, 100.0, 125.0):
+            for true_vol in (0.08, 0.22, 0.55, 1.10):
+                for opt in ("call", "put"):
+                    mkt_price = black_scholes_price(s, strike, t, r, true_vol, opt, q)
+                    res = solve_implied_volatility(mkt_price, s, strike, t, r, opt, q)
+                    self.assertAlmostEqual(res.implied_vol, true_vol, places=9)
+                    self.assertLess(res.residual, 1e-10)
+
+    def test_deep_otm_bisection_safeguard(self) -> None:
+        # Deep OTM call where initial Vega is near zero and pure Newton-Raphson fails
+        s, k, t, r, true_vol = 100.0, 175.0, 0.15, 0.04, 0.30
+        mkt_price = black_scholes_price(s, k, t, r, true_vol, "call")
+        res = solve_implied_volatility(mkt_price, s, k, t, r, "call")
+        self.assertAlmostEqual(res.implied_vol, true_vol, places=8)
+        self.assertLess(res.residual, 1e-10)
+
+    def test_put_call_parity_implies_identical_iv(self) -> None:
+        s, k, t, r, q = 103.0, 100.0, 0.75, 0.05, 0.02
+        call_price = 9.45
+        put_price = call_price - s * math.exp(-q * t) + k * math.exp(-r * t)
+        iv_call = implied_volatility(call_price, s, k, t, r, "call", q)
+        iv_put = implied_volatility(put_price, s, k, t, r, "put", q)
+        self.assertAlmostEqual(iv_call, iv_put, places=10)
+
+    def test_no_arbitrage_bound_violations(self) -> None:
+        # Call priced below intrinsic parity value (110 - 100*exp(-0.05) = 14.877)
+        with self.assertRaises(ValueError):
+            implied_volatility(10.0, 110.0, 100.0, 1.0, 0.05, "call")
+        # Call priced above spot
+        with self.assertRaises(ValueError):
+            implied_volatility(112.0, 110.0, 100.0, 1.0, 0.05, "call")
+        # Expired contract
+        with self.assertRaises(ValueError):
+            implied_volatility(5.0, 105.0, 100.0, 0.0, 0.05, "call")
 
 
 if __name__ == "__main__":
